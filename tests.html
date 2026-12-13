@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<title>5인노트 엔진 테스트</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 24px; line-height: 1.5; }
+  h1 { font-size: 18px; }
+  .summary { font-size: 16px; font-weight: 700; padding: 10px 14px; border-radius: 8px; display: inline-block; }
+  .pass { background: #e8f3ed; color: #14532d; }
+  .fail { background: #fdecea; color: #7f1d1d; }
+  table { border-collapse: collapse; margin-top: 14px; font-size: 13px; width: 100%; }
+  th, td { border-bottom: 1px solid #e5e7eb; padding: 5px 8px; text-align: left; }
+  td.r { font-weight: 600; }
+  .ok { color: #1f6f4a; }
+  .no { color: #b3261e; }
+  code { background: #f1f2f4; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>5인노트 계산 엔진·화면 테스트</h1>
+<div id="summary" class="summary">실행 중…</div>
+<table id="results"><thead><tr><th>#</th><th>항목</th><th>기대</th><th>실제</th><th>결과</th></tr></thead><tbody></tbody></table>
+<p><a href="index.html">← 앱으로 돌아가기</a></p>
+
+<script src="engine.js"></script>
+<script>
+(function () {
+  var rows = [];
+  function add(name, expected, actual) {
+    var pass = JSON.stringify(expected) === JSON.stringify(actual);
+    if (typeof expected === 'number' && typeof actual === 'number' && Math.abs(expected - actual) < 0.01) { pass = true; }
+    rows.push({ name: name, expected: expected, actual: actual, pass: pass });
+  }
+  function near(name, expected, actual, tol) {
+    var pass = Math.abs(expected - actual) <= (tol == null ? 1 : tol);
+    rows.push({ name: name, expected: expected + ' ±' + (tol == null ? 1 : tol), actual: actual, pass: pass });
+  }
+  var E = window.NomuCheck;
+
+  // ---------- 5인 판정 ----------
+  function mk(counts, openAll) {
+    return counts.map(function (c, i) {
+      return { date: '2026-12-' + String(i + 1).padStart(2, '0'), count: c, open: openAll === false ? i % 3 !== 0 : true };
+    });
+  }
+  var r1 = E.judgeFiveIn(mk(Array(26).fill(4)));
+  add('모든 날 4명 → 5인 미만', 'under5', r1.verdict);
+  near('모든 날 4명 → 평균 4', 4, r1.average, 0.001);
+
+  var r2 = E.judgeFiveIn(mk(Array(20).fill(6)));
+  add('모든 날 6명 → 5인 이상', 'fiveOrMore', r2.verdict);
+
+  var mixed = Array(30).fill(3); for (var i = 0; i < 10; i++) { mixed[i] = 6; }
+  var r3 = E.judgeFiveIn(mk(mixed));
+  add('5명 이상 10/30일(평균 4) → 5인 미만', 'under5', r3.verdict);
+
+  var mixed2 = Array(30).fill(6); for (var j = 0; j < 5; j++) { mixed2[j] = 3; }
+  var r4 = E.judgeFiveIn(mk(mixed2));
+  add('5명 이상 25/30일 → 5인 이상', 'fiveOrMore', r4.verdict);
+
+  var half = []; for (var k = 0; k < 20; k++) { half.push(k < 10 ? 4 : 6); }
+  var r5 = E.judgeFiveIn(mk(half));
+  add('정확히 절반(10/20일)이 5명 미만 → 5인 미만', 'under5', r5.verdict);
+
+  var r6 = E.judgeFiveIn([
+    { date: '2026-12-01', count: 4, open: true },
+    { date: '2026-12-02', count: 4, open: false },
+    { date: '2026-12-03', count: 9, open: false }
+  ]);
+  add('휴무일은 연인원·가동일수에서 제외', 4, r6.average);
+  add('가동일수 1일', 1, r6.workDays);
+
+  add('빈 입력은 계산 불가', false, E.judgeFiveIn([]).ok);
+
+  // ---------- 주휴수당 ----------
+  var h40 = E.weeklyHoliday(10320, 40, true);
+  add('주 40시간 주휴시간 8', 8, h40.hours);
+  add('주 40시간 주휴수당 82,560원', 82560, h40.amount);
+  add('주 20시간 주휴수당 41,280원', 41280, E.weeklyHoliday(10320, 20, true).amount);
+  add('주 15시간 주휴수당 30,960원', 30960, E.weeklyHoliday(10320, 15, true).amount);
+  add('주 14시간은 주휴 없음', false, E.weeklyHoliday(10320, 14, true).eligible);
+  add('결근한 주는 주휴 없음', false, E.weeklyHoliday(10320, 40, false).eligible);
+
+  // ---------- 최저임금 ----------
+  var m1 = E.minimumWageCheck({ wageType: 'hourly', hourlyWage: 10000 });
+  add('시급 10,000원 → 최저임금 미달', true, m1.violation);
+  add('부족액 320원', 320, m1.shortfall);
+  add('시급 10,320원 → 통과', false, E.minimumWageCheck({ wageType: 'hourly', hourlyWage: 10320 }).violation);
+  var m2 = E.minimumWageCheck({ wageType: 'monthly', monthlyWage: 2156880, weeklyHours: 40 });
+  add('월급 2,156,880원(주40h) → 통과', false, m2.violation);
+  var m3 = E.minimumWageCheck({ wageType: 'monthly', monthlyWage: 2100000, weeklyHours: 40 });
+  add('월급 2,100,000원(주40h) → 미달', true, m3.violation);
+  var m4 = E.minimumWageCheck({ wageType: 'hourly', hourlyWage: 9300, isProbation: true, contractMonths: 12, probationMonths: 2 });
+  add('수습 감액(1년 계약, 2개월) → 하한 9,288원', 9288, m4.allowed);
+  add('수습 9,300원 → 통과', false, m4.violation);
+  var m5 = E.minimumWageCheck({ wageType: 'hourly', hourlyWage: 9300, isProbation: true, contractMonths: 6, probationMonths: 2 });
+  add('6개월 계약 수습 → 감액 불가(10,320원)', 10320, m5.allowed);
+
+  // ---------- 급여 ----------
+  var p1 = E.payroll({ wageType: 'hourly', hourlyWage: 10320, weeklyHours: 40, deduction: 'none' });
+  add('시급제 40시간 → 주휴 포함', true, p1.lines.some(function (l) { return l.label.indexOf('주휴') === 0; }));
+  near('시급제 40시간 지급총액 ≈ 2,152,339원', 2152339, p1.gross, 5);
+
+  var p2 = E.payroll({ wageType: 'monthly', monthlyWage: 2000000, monthlyHours: 209, weeklyHours: 40, deduction: 'four' });
+  add('월급 200만원 4대보험 공제 합계 194,340원', 194340, p2.deductionTotal);
+  add('국민연금 95,000원', 95000, p2.deductions[0].amount);
+  add('건강보험 71,900원', 71900, p2.deductions[1].amount);
+  add('장기요양 9,440원', 9440, p2.deductions[2].amount);
+  add('고용보험 18,000원', 18000, p2.deductions[3].amount);
+
+  var p3 = E.payroll({ wageType: 'monthly', monthlyWage: 2000000, monthlyHours: 209, weeklyHours: 40, deduction: 'freelance' });
+  add('3.3% 공제 66,000원', 66000, p3.deductionTotal);
+
+  var p4 = E.payroll({ wageType: 'hourly', hourlyWage: 10320, weeklyHours: 20, overtimeHours: 5, fiveOrMore: false, deduction: 'none' });
+  var otLine = p4.lines.filter(function (l) { return l.label.indexOf('연장') === 0; })[0];
+  add('5인 미만 연장 5시간 → 51,600원(가산 없음)', 51600, otLine.amount);
+  var p5 = E.payroll({ wageType: 'hourly', hourlyWage: 10320, weeklyHours: 20, overtimeHours: 5, fiveOrMore: true, deduction: 'none' });
+  var otLine5 = p5.lines.filter(function (l) { return l.label.indexOf('연장') === 0; })[0];
+  add('5인 이상 연장 5시간 → 77,400원(1.5배)', 77400, otLine5.amount);
+  var p6 = E.payroll({ wageType: 'hourly', hourlyWage: 10320, weeklyHours: 20, nightHours: 8, fiveOrMore: true, deduction: 'none' });
+  add('5인 이상 야간 8시간 → 123,840원', 123840, p6.lines.filter(function (l) { return l.label.indexOf('야간') === 0; })[0].amount);
+  var p7 = E.payroll({ wageType: 'hourly', hourlyWage: 10320, weeklyHours: 20, nightHours: 8, fiveOrMore: false, deduction: 'none' });
+  add('5인 미만 야간 8시간 → 82,560원', 82560, p7.lines.filter(function (l) { return l.label.indexOf('야간') === 0; })[0].amount);
+
+  // ---------- 점검 ----------
+  var allYes = {}; E.CHECK_ITEMS.forEach(function (i) { allYes[i.id] = 'yes'; });
+  var a1 = E.audit(allYes, {});
+  add('모두 예 → 양호 14', 14, a1.counts['양호']);
+  add('모두 예 → 점수 0', 0, a1.score);
+  var allNo = {}; E.CHECK_ITEMS.forEach(function (i) { allNo[i.id] = 'no'; });
+  var a2 = E.audit(allNo, {});
+  add('모두 아니오 → 위험 14', 14, a2.counts['위험']);
+  add('모두 아니오 → 등급 위험', '위험', a2.grade);
+  var a3 = E.audit(allYes, { minWageViolation: true });
+  var mwItem = a3.results.filter(function (x) { return x.id === 'minwage'; })[0];
+  add('최저임금 미달 사실이면 답변과 무관하게 위험', '위험', mwItem.status);
+
+  // ---------- 코드 ----------
+  var code = E.makeCode('1201');
+  add('만든 코드는 검증 통과', true, E.validateLicense(code));
+  add('변조한 코드는 거부', false, E.validateLicense('NC-1201-Z'));
+  add('형식이 다른 코드는 거부', false, E.validateLicense('hello'));
+
+  // ---------- 화면 통합 ----------
+  function done() {
+    var pass = rows.filter(function (r) { return r.pass; }).length;
+    var el = document.getElementById('summary');
+    el.textContent = 'PASS ' + pass + ' / ' + rows.length;
+    el.className = 'summary ' + (pass === rows.length ? 'pass' : 'fail');
+    document.title = (pass === rows.length ? 'PASS ' : 'FAIL ') + pass + '/' + rows.length;
+    var tb = document.querySelector('#results tbody');
+    rows.forEach(function (r, i) {
+      var tr = document.createElement('tr');
+      tr.innerHTML = '<td>' + (i + 1) + '</td><td>' + r.name + '</td><td><code>' +
+        String(r.expected) + '</code></td><td><code>' + String(r.actual) + '</code></td><td class="r ' +
+        (r.pass ? 'ok' : 'no') + '">' + (r.pass ? 'PASS' : 'FAIL') + '</td>';
+      tb.appendChild(tr);
+    });
+  }
+
+  // 앱 화면 테스트는 iframe에서
+  var frame = document.createElement('iframe');
+  frame.src = 'index.html';
+  frame.style.cssText = 'width:1px;height:1px;opacity:0;position:absolute;left:-10px;';
+  frame.onload = function () {
+    try {
+      var w = frame.contentWindow, d = w.document, A = w.NomuApp;
+      // 5인 판정: 평일 6명
+      d.getElementById('defWeekday').value = '6';
+      d.getElementById('defSat').value = '6';
+      d.getElementById('defSun').value = '6';
+      d.getElementById('applyDefaults').click();
+      add('화면: 전 직원 6명 → 5인 이상', '5인 이상 사업장', (d.querySelector('#fiveResult .verdict-big strong') || {}).textContent || '없음');
+      add('화면: 5인 이상 체크 자동 반영', true, d.getElementById('fiveOrMore').checked);
+
+      // 급여 계산
+      d.getElementById('hourlyWage').value = '10320';
+      d.getElementById('weeklyHours').value = '40';
+      d.getElementById('calcPay').click();
+      near('화면: 시급 10,320원 검산 지급총액 > 200만원', 2152000, A.state.payResult.gross, 8000);
+      add('화면: 최저임금 통과 표시', true, d.querySelector('#payResult .mw-good') !== null);
+
+      // 미달 케이스
+      d.getElementById('hourlyWage').value = '9000';
+      d.getElementById('calcPay').click();
+      add('화면: 시급 9,000원 → 미달 표시', true, d.querySelector('#payResult .mw-bad') !== null);
+
+      // 점검 실행
+      d.getElementById('runAudit').click();
+      add('화면: 점검 결과 카드 표시', false, d.getElementById('auditResultCard').hidden);
+      add('화면: 최저임금 항목이 위험으로 표시', true, A.state.auditResult.results.filter(function (x) { return x.id === 'minwage'; })[0].status === '위험');
+
+      // 서류
+      d.getElementById('empName').value = '김테스트';
+      d.getElementById('shopName').value = '테스트카페';
+      d.getElementById('makePayslip').click();
+      var prev = d.getElementById('docPreview').textContent;
+      add('화면: 명세서에 이름 표시', true, prev.indexOf('김테스트') >= 0);
+      add('화면: 명세서에 실지급액 표시', true, prev.indexOf('실지급액') >= 0);
+      add('화면: 명세서에 공제 내역 표시', true, prev.indexOf('공제') >= 0);
+      add('화면: 무료 모드 미리보기 배지', true, d.getElementById('docPreview').classList.contains('is-locked'));
+      d.getElementById('makeContract').click();
+      var prev2 = d.getElementById('docPreview').textContent;
+      add('화면: 계약서에 근로계약기간 표시', true, prev2.indexOf('근로계약기간') >= 0);
+      add('화면: 계약서에 주휴수당 조항 표시', true, prev2.indexOf('주휴수당') >= 0);
+
+      // 리포트 잠금/해제
+      d.getElementById('runAudit').click();
+      add('화면: 무료 모드에서 잠금 안내', true, d.getElementById('reportBody').textContent.indexOf('무료 미리보기') >= 0);
+      d.getElementById('licenseInput').value = A.DEMO_CODE;
+      d.getElementById('unlockBtn').click();
+      add('화면: 코드 적용 후 잠금 해제', true, A.state.unlocked);
+      add('화면: 해제 후 전체 리포트 표시', true, d.getElementById('reportBody').textContent.indexOf('전체 점검 리포트') >= 0);
+      add('화면: 해제 후 결제 안내 숨김', true, d.getElementById('paywall').hidden);
+      add('화면: 해제 후 미리보기 배지 제거', false, d.getElementById('docPreview').classList.contains('is-locked'));
+    } catch (err) {
+      rows.push({ name: '화면 테스트 예외: ' + err.message, expected: '예외 없음', actual: '예외', pass: false });
+    }
+    done();
+  };
+  document.body.appendChild(frame);
+})();
+</script>
+</body>
+</html>
