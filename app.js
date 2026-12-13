@@ -35,6 +35,8 @@
     document.querySelectorAll('.panel').forEach(function (p) {
       p.classList.toggle('is-active', p.id === 'tab-' + name);
     });
+    // 리포트는 다른 탭에서 바꾼 판정·검산 결과를 항상 반영해 다시 그립니다.
+    if (name === 'report') { renderReport(); }
   }
   function save() {
     try {
