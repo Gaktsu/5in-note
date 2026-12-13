@@ -39,6 +39,21 @@
   }
   var E = window.NomuCheck;
 
+  // 화면 테스트는 저장값이 없는 '처음 방문' 상태를 전제로 합니다.
+  // 방문자의 저장값은 잠시 빼두었다가 테스트가 끝나면 그대로 되돌립니다.
+  var LS_KEY = 'nomucheck.v1';
+  var lsHad = false, lsBackup = null;
+  try {
+    lsHad = localStorage.getItem(LS_KEY) !== null;
+    lsBackup = localStorage.getItem(LS_KEY);
+    if (lsHad) { localStorage.removeItem(LS_KEY); }
+  } catch (e) { /* 저장소 접근 불가 환경 무시 */ }
+  function restoreStorage() {
+    try {
+      if (lsHad) { localStorage.setItem(LS_KEY, lsBackup); } else { localStorage.removeItem(LS_KEY); }
+    } catch (e) { /* 무시 */ }
+  }
+
   // ---------- 5인 판정 ----------
   function mk(counts, openAll) {
     return counts.map(function (c, i) {
@@ -158,6 +173,7 @@
         (r.pass ? 'ok' : 'no') + '">' + (r.pass ? 'PASS' : 'FAIL') + '</td>';
       tb.appendChild(tr);
     });
+    restoreStorage();
   }
 
   // 앱 화면 테스트는 iframe에서
